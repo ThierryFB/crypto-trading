@@ -128,9 +128,11 @@ def roll(st, now, n=None):
         st["week"]["nav"], st["week"]["how"] = ref_nav(st, week_start(now), n)
 
 
-def streak(st):
+def streak(st, pending=()):
+    """Failed wakes in a row, newest first. pending: wakes this run is about to record (the missed slots and the wake being
+    posted), so the log's Books line counts them; they aren't in st["wakes"] until the comment is posted."""
     n = 0
-    for w in reversed(st["wakes"]):
+    for w in reversed(st["wakes"] + list(pending)):
         if not w.get("failed") or w["sched"] <= (st.get("streak_reset") or 0):
             break
         n += 1
@@ -382,14 +384,14 @@ def score(cfg, st, now):
     return forecasts.score_block(st["forecasts"])
 
 
-def books_block(cfg, st, mids, shadow_mids=None):
+def books_block(cfg, st, mids, shadow_mids=None, pending=()):
     n, d, w = nav(st, mids), st["day"]["nav"], st["week"]["nav"]
     budget = f"${cfg['limits']['L8_week_cost_nav'] * w:.2f}" if w else "unknown"
     s = (f"**Book:** " + (f"NAV ${n:,.2f}" if n is not None else "NAV **unknown** (a held coin has no price)") +
          f" (cash ${st['cash']:,.2f}) · day {st['day']['date']} " +
          (f"{n / d - 1:+.2%} from ${d:,.2f} at 00:00" if n is not None and d else "n/a") + (f" ({st['day']['how']})" if
          st["day"].get("how") not in (None, "00:00 UTC marks") else "") +
-         f" · week cost ${st['week']['cost']:.2f} of {budget} (L8) · failed wakes in a row: {streak(st)}")
+         f" · week cost ${st['week']['cost']:.2f} of {budget} (L8) · failed wakes in a row: {streak(st, pending)}")
     marks = {c + "USDT": p for c, p in (shadow_mids or mids).items()}  # the shadow book places no orders: any price marks it
     return s + "\n" + shadow.render(st["shadow"], marks, st["bh"], cfg["sleeve_quote"])
 
@@ -461,6 +463,7 @@ def cmd_post(cfg, st, a):
     prev = st["wakes"][-1]["sched"] if st["wakes"] else None
     missed = [s for s in slots(cfg, int(prev // 86400), int(sched // 86400)) if prev < s < sched] if prev else []
     late = now - sched > LOG_DEADLINE
+    pending = [dict(sched=s, failed=True, missed=True) for s in missed] + [dict(sched=sched, failed=late)]
     stamp = dt.datetime.fromtimestamp(sched, dt.timezone.utc)
     tid0 = stamp.strftime("T-%Y%m%d-%H%M")
     recs = []
@@ -524,7 +527,7 @@ def cmd_post(cfg, st, a):
         L.append("The runner re-checks each ticket at the touch when it places it; the fills follow in the next comment.")
     else:
         L.append(f"**No trade:** {w['no_trade'].strip()}")
-    L += ["", "### Books and score", books_block(cfg, st, mids, {**fmids, **mids}), score(cfg, st, now)]
+    L += ["", "### Books and score", books_block(cfg, st, mids, {**fmids, **mids}, pending), score(cfg, st, now)]
     body = "\n".join(L)
     if a.dry_run:
         print(body); return 0

@@ -451,10 +451,12 @@ def main():
     at("2026-11-17T00:06Z"); run("post", wake())  # the 14:35 wake was missed
     st = mdisc.load_state(mdisc.load_cfg())
     check(st["wakes"][-2].get("missed") and mdisc.streak(st) == 0 and not st["halted"], "missed then on time: streak reset")
+    check("failed wakes in a row: 0" in POSTS[-1], "an on-time wake after a miss shows 0")
     at("2026-11-17T15:41Z"); run("post", wake())  # 08:05 missed, 14:35 posted 66 min late
     st = mdisc.load_state(mdisc.load_cfg())
     check(mdisc.streak(st) == 2 and st["halted"] and "O1" in st["halted"]["ref"], "O1: two failed wakes in a row halt")
     check("LATE" in POSTS[-1] and "Missed wakes" in POSTS[-1], "late and missed wakes are said in the log")
+    check("failed wakes in a row: 2" in POSTS[-1], "the late wake's Books line counts the missed slot and itself (THE-617)")
 
     # 13. one post per wake
     msg, _ = run("post", wake(), expect_exit=True)
